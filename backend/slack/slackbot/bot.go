@@ -272,6 +272,8 @@ type Bot struct {
 	site      slack.Site
 	cfg       config.SlackConfig
 	now       func() time.Time
+	// sleep waits for d until ctx is done; time.NewTimer when nil.
+	sleep func(context.Context, time.Duration) error
 	// people and proposals are bot mode's approvals; nil refuses them.
 	people    ports.People
 	proposals Approver

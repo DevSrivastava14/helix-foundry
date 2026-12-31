@@ -284,7 +284,19 @@ func TestRelayTellsExpiredDeliveriesOnce(t *testing.T) {
 }
 
 func TestRelayNoticeOutcomes(t *testing.T) {
-	w := newWorld(t)
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	w := newWorld(t, func(o *Options) {
+		limiter, err := slack.NewLimiter(1)
+		require.NoError(t, err)
+		client, err := slack.NewClient(slack.ClientOptions{BaseURL: o.WebAPI, Limiter: limiter, Now: func() time.Time { return now }})
+		require.NoError(t, err)
+		o.Slack = client
+	})
+	advance := func(ctx context.Context, d time.Duration) error {
+		now = now.Add(d)
+		return ctx.Err()
+	}
+	w.bot.sleep = advance
 	_, install := w.relayed()
 	say := func(what string) string { return "offline: your " + what }
 	of := func(deliveryID string) *model.RelayDelivery {
@@ -323,11 +335,16 @@ func TestRelayNoticeOutcomes(t *testing.T) {
 	assert.Equal(t, "told", notice(of(w.deliver(install, wrote(grace, general, ts(10), ts(10), false), time.Hour))))
 	none := time.Duration(0)
 	assert.Equal(t, "limited", w.bot.relayNotice(w.ctx, of(w.deliver(install, wrote(grace, general, ts(11), ts(11), false), time.Hour)), say, &none))
-	stopping, cancel := context.WithTimeout(w.ctx, 300*time.Millisecond)
+	stopping, cancel := context.WithCancel(w.ctx)
 	defer cancel()
+	w.bot.sleep = func(ctx context.Context, d time.Duration) error {
+		cancel()
+		return ctx.Err()
+	}
 	budget := time.Minute
 	assert.Equal(t, "error", w.bot.relayNotice(stopping, of(w.deliver(install, wrote(grace, general, ts(12), ts(12), false), time.Hour)), say, &budget))
 	assert.Less(t, budget, time.Minute, "the wait came out of the budget")
+	w.bot.sleep = advance
 
 	// A payload the API never queues, or of no conversation, isn't told.
 	for _, d := range []*model.RelayDelivery{

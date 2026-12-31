@@ -116,7 +116,8 @@ func TestGitHubConnector(t *testing.T) {
 	})
 	// A spent rate limit answers 403; it must read as a wait, not as a missing permission.
 	t.Run("reports a spent rate limit with its reset time", func(t *testing.T) {
-		reset := time.Date(2026, 10, 21, 14, 5, 0, 0, time.UTC)
+		noBackoff(t)
+		reset := time.Now().UTC().Add(time.Hour).Truncate(time.Minute)
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("X-RateLimit-Remaining", "0")
 			w.Header().Set("X-RateLimit-Reset", fmt.Sprint(reset.Unix()))
@@ -125,7 +126,7 @@ func TestGitHubConnector(t *testing.T) {
 		t.Cleanup(server.Close)
 		_, err := kindOf(t, catalogFor(server.URL), "github").Discover(context.Background(), githubSource(t, `{"repos":["acme/api"]}`))
 		var refusedErr *RefusedError
-		if !errors.As(err, &refusedErr) || !strings.Contains(refusedErr.Message, "resets at 14:05 UTC") {
+		if !errors.As(err, &refusedErr) || !strings.Contains(refusedErr.Message, "resets at "+reset.Format("15:04 UTC")) {
 			t.Fatalf("Discover error = %v, want the reset time", err)
 		}
 	})

@@ -223,10 +223,8 @@ func (b *Bot) relayNotice(ctx context.Context, d *model.RelayDelivery, say func(
 	var held *slack.RateLimitedError
 	if errors.As(err, &held) && held.Deferred && held.RetryAfter <= *budget {
 		*budget -= held.RetryAfter
-		select {
-		case <-ctx.Done():
+		if err := b.wait(ctx, held.RetryAfter); err != nil {
 			return "error"
-		case <-time.After(held.RetryAfter):
 		}
 		err = post()
 	}
@@ -241,4 +239,18 @@ func (b *Bot) relayNotice(ctx context.Context, d *model.RelayDelivery, say func(
 		return "error"
 	}
 	return "told"
+}
+
+func (b *Bot) wait(ctx context.Context, d time.Duration) error {
+	if b.sleep != nil {
+		return b.sleep(ctx, d)
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
